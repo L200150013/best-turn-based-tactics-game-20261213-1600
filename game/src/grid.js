@@ -1,111 +1,120 @@
-// grid.js — the 10x8 battlefield: terrain layout and tile math.
-// Terrain codes: '.' open ground, '#' cover crate, '^' high ridge,
-// '~' ember vent (hazard), 'x' blocked rubble (impassable).
-export const COLS = 10;
-export const ROWS = 8;
-export const TILE = 60;
-export const ORIGIN_X = 16;
-export const ORIGIN_Y = 60;
+// grid.js — the two battlefields: terrain layout, what each tile does,
+// and pathfinding (breadth-first reachability) for movement overlays.
 
-// Hand-drawn map: two ridges frame the middle, crates give cover lanes,
-// ember vents punish careless end-of-turn positions.
-export const MAP_ROWS = [
-  '..........',
-  '..#....#..',
-  '...^^.....',
-  '.~~....~~.',
-  '.~~....~~.',
-  '.....^^...',
-  '..#....#..',
-  '..........',
+export const COLS = 11;
+export const ROWS = 8;
+
+// Terrain legend (one character per tile in the maps below):
+//   .  meadow        plain ground
+//   F  forest        cover: -25% to be hit, halves damage taken
+//   H  hill          high ground: +1 range, +15% hit, +1 damage
+//   W  river         impassable, blocks movement (not shots)
+//   #  stone wall    impassable and blocks line of sight
+//   L  lava vent     hazard: 3 burn damage at the end of your turn
+//   B  beacon        standing here heals 2 HP at the start of your turn
+export const TERRAIN = {
+  '.': { name: 'Meadow', passable: true, blocksSight: false },
+  'F': { name: 'Forest', passable: true, blocksSight: false, cover: true },
+  'H': { name: 'Hill', passable: true, blocksSight: false, high: true },
+  'W': { name: 'River', passable: false, blocksSight: false },
+  '#': { name: 'Stone wall', passable: false, blocksSight: true },
+  'L': { name: 'Lava vent', passable: true, blocksSight: false, hazard: 3 },
+  'B': { name: 'Beacon', passable: true, blocksSight: false, beacon: true },
+};
+
+export const MISSIONS = [
+  {
+    id: 1,
+    title: 'Mission 1 — Break the Ashen Line',
+    objective: 'Defeat all 5 raiders',
+    theme: 'meadow',
+    map: [
+      '..F..#...F.',
+      '.F...#..W..',
+      '...HH...W.F',
+      '.F.H.B..W..',
+      '..L....#W.F',
+      '.LL.F...W..',
+      '....F.H....',
+      '..F....H.F.',
+    ],
+    heroes: [[2, 7], [4, 6], [6, 7], [8, 6]],
+    raiders: [[5, 0], [2, 1], [8, 1], [4, 2], [9, 3]],
+  },
+  {
+    id: 2,
+    title: 'Mission 2 — Hold the Beacon',
+    objective: 'Hold the beacon for 4 rounds',
+    theme: 'dusk',
+    map: [
+      '.F..W...F..',
+      '....W.H....',
+      '..#WW...#..',
+      '.F..B.F....',
+      '....W...L..',
+      '.H..W..LL..',
+      '....W.F....',
+      '..F.W...H..',
+    ],
+    heroes: [[3, 6], [5, 7], [7, 6], [4, 5]],
+    raiders: [[2, 0], [8, 0], [9, 2], [1, 3], [8, 4]],
+  },
 ];
 
-export function tileAt(col, row) {
-  if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return 'x';
-  return MAP_ROWS[row][col];
+export function tileAt(mission, x, y) {
+  if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return null;
+  return mission.map[y][x];
 }
 
-export function inBounds(col, row) {
-  return col >= 0 && col < COLS && row >= 0 && row < ROWS;
+export function terrainAt(mission, x, y) {
+  const code = tileAt(mission, x, y);
+  return code === null ? null : TERRAIN[code];
 }
 
-export function isPassable(col, row) {
-  const t = tileAt(col, row);
-  return t !== 'x' && t !== '#';
+export function manhattan(ax, ay, bx, by) {
+  return Math.abs(ax - bx) + Math.abs(ay - by);
 }
 
-export function isCover(col, row) {
-  return tileAt(col, row) === '#';
-}
-
-export function isRidge(col, row) {
-  return tileAt(col, row) === '^';
-}
-
-export function isVent(col, row) {
-  return tileAt(col, row) === '~';
-}
-
-// A unit standing next to a crate is "in cover" from attacks.
-export function hasCover(col, row) {
-  return (
-    isCover(col + 1, row) || isCover(col - 1, row) ||
-    isCover(col, row + 1) || isCover(col, row - 1)
-  );
-}
-
-export function manhattan(aCol, aRow, bCol, bRow) {
-  return Math.abs(aCol - bCol) + Math.abs(aRow - bRow);
-}
-
-export function key(col, row) {
-  return col + ',' + row;
-}
-
-// Breadth-first reachable tiles within `range` steps, avoiding rubble,
-// crates and occupied tiles. Returns a Set of "col,row" keys.
-export function reachableTiles(startCol, startRow, range, occupied) {
-  const seen = new Set([key(startCol, startRow)]);
-  const dist = new Map([[key(startCol, startRow), 0]]);
-  const queue = [[startCol, startRow]];
-  while (queue.length > 0) {
-    const [c, r] = queue.shift();
-    const d = dist.get(key(c, r));
-    if (d >= range) continue;
-    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nc = c + dc;
-      const nr = r + dr;
-      if (!inBounds(nc, nr) || !isPassable(nc, nr)) continue;
-      const k = key(nc, nr);
-      if (seen.has(k) || occupied.has(k)) continue;
-      seen.add(k);
+// Every tile a unit can walk to with `points` movement. Occupied tiles and
+// impassable terrain block the path; allies may be walked through but not
+// stopped on, enemies block completely.
+export function reachableTiles(mission, unit, units) {
+  const key = (x, y) => x + ',' + y;
+  const occupied = new Map();
+  for (const u of units) if (u.hp > 0 && u !== unit) occupied.set(key(u.x, u.y), u);
+  const dist = new Map([[key(unit.x, unit.y), 0]]);
+  const queue = [[unit.x, unit.y]];
+  const result = new Map();
+  while (queue.length) {
+    const [x, y] = queue.shift();
+    const d = dist.get(key(x, y));
+    if (d >= unit.move) continue;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy, k = key(nx, ny);
+      if (dist.has(k)) continue;
+      const terrain = terrainAt(mission, nx, ny);
+      if (!terrain || !terrain.passable) continue;
+      const blocker = occupied.get(k);
+      if (blocker && blocker.side !== unit.side) continue;
       dist.set(k, d + 1);
-      queue.push([nc, nr]);
+      queue.push([nx, ny]);
+      if (!blocker) result.set(k, { x: nx, y: ny, cost: d + 1 });
     }
   }
-  seen.delete(key(startCol, startRow));
-  return seen;
+  return result;
 }
 
-// Tiles an attacker on (col,row) can shoot from: every tile within
-// Manhattan range, drawn as the red range overlay. (Occupied tiles are
-// still the only valid targets; the overlay shows the whole reach.)
-export function attackableTiles(col, row, range, occupied) {
-  const out = new Set();
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
-      if (c === col && r === row) continue;
-      if (manhattan(col, row, c, r) > range) continue;
-      out.add(key(c, r));
-    }
+// Line of sight: sample the segment between tile centres; a stone wall
+// anywhere strictly between the two tiles blocks the shot.
+export function hasLineOfSight(mission, ax, ay, bx, by) {
+  const steps = Math.max(Math.abs(bx - ax), Math.abs(by - ay)) * 4;
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const x = Math.round(ax + (bx - ax) * t);
+    const y = Math.round(ay + (by - ay) * t);
+    if ((x === ax && y === ay) || (x === bx && y === by)) continue;
+    const terrain = terrainAt(mission, x, y);
+    if (terrain && terrain.blocksSight) return false;
   }
-  return out;
-}
-
-export function colLabel(col) {
-  return String.fromCharCode(65 + col); // A..J
-}
-
-export function tileName(col, row) {
-  return colLabel(col) + (row + 1);
+  return true;
 }

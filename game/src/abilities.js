@@ -1,104 +1,80 @@
-// abilities.js — combat resolution: hit chance, flanking, cover,
-// high ground, the Sapper-mark / Ranger-detonate combo, and Medic healing.
-import { hasCover, isRidge, manhattan } from './grid.js';
+// abilities.js — combat maths: every modifier that turns positioning into
+// numbers (forest cover, high ground, flanking, curses, planted charges),
+// plus the attack preview the player sees before committing.
 
-export function flankingBonus(attacker, target, allies) {
-  // Flanked: two allies stand on opposite sides of the target.
-  const sides = new Set();
-  for (const ally of allies) {
-    if (!ally.alive || ally.id === attacker.id) continue;
-    if (manhattan(ally.col, ally.row, target.col, target.row) !== 1) continue;
-    if (ally.col < target.col) sides.add('W');
-    if (ally.col > target.col) sides.add('E');
-    if (ally.row < target.row) sides.add('N');
-    if (ally.row > target.row) sides.add('S');
-  }
-  const opposite =
-    (sides.has('W') && sides.has('E')) || (sides.has('N') && sides.has('S'));
-  return opposite ? 2 : 0;
+import { terrainAt, manhattan, hasLineOfSight } from './grid.js';
+
+export function effectiveRange(mission, unit) {
+  const terrain = terrainAt(mission, unit.x, unit.y);
+  return unit.range + (terrain && terrain.high ? 1 : 0);
 }
 
-// Preview shown BEFORE the player commits: damage and hit chance plus
-// the reasons behind them, so a miss is never a mystery.
-export function previewAttack(attacker, target, allies, markedTiles) {
+export function inRange(mission, attacker, target) {
+  const d = manhattan(attacker.x, attacker.y, target.x, target.y);
+  return d >= 1 && d <= effectiveRange(mission, attacker) &&
+    hasLineOfSight(mission, attacker.x, attacker.y, target.x, target.y);
+}
+
+// Flanking: an ally of the attacker stands on the exact opposite side of
+// the target. Worth +2 damage and +15% hit — positioning you can plan.
+export function isFlanked(attacker, target, units) {
+  const dx = Math.sign(target.x - attacker.x);
+  const dy = Math.sign(target.y - attacker.y);
+  if (dx === 0 && dy === 0) return false;
+  return units.some((u) => u.hp > 0 && u.side === attacker.side && u !== attacker &&
+    u.x === target.x + dx && u.y === target.y + dy);
+}
+
+// The full preview: final damage, final hit chance, and the list of
+// human-readable reasons behind both, shown in the preview card and log.
+export function previewAttack(mission, attacker, target, units, charges) {
   const reasons = [];
+  let dmg = attacker.dmg;
   let hit = 85;
-  let dmg = attacker.damage;
-  if (attacker.weakened) {
-    dmg = Math.max(1, dmg - 2);
-    reasons.push('weakened -2 dmg');
+  const attackerTerrain = terrainAt(mission, attacker.x, attacker.y);
+  const targetTerrain = terrainAt(mission, target.x, target.y);
+
+  if (attackerTerrain && attackerTerrain.high) {
+    dmg += 1; hit += 15;
+    reasons.push('High ground +1 dmg, +15% hit');
   }
-  if (hasCover(target.col, target.row)) {
+  if (targetTerrain && targetTerrain.cover) {
     hit -= 25;
-    reasons.push('target in cover -25%');
+    reasons.push('Forest cover −25% hit, damage halved');
   }
-  if (isRidge(attacker.col, attacker.row)) {
-    hit += 10;
-    reasons.push('high ground +10%');
+  if (isFlanked(attacker, target, units)) {
+    dmg += 2; hit += 15;
+    reasons.push('Flanking +2 dmg, +15% hit');
   }
-  const flank = flankingBonus(attacker, target, allies);
-  if (flank > 0) {
-    dmg += flank;
-    hit += 15;
-    reasons.push('flanking +' + flank + ' dmg, +15%');
+  if (attacker.cursed > 0) {
+    hit -= 20;
+    reasons.push('Cursed −20% hit');
   }
-  const markedKey = target.col + ',' + target.row;
-  const detonates = markedTiles.has(markedKey);
-  if (detonates) {
-    dmg += 4;
-    reasons.push('marked tile detonates +4');
-  }
-  hit = Math.max(5, Math.min(98, hit));
-  return { hit, dmg, reasons, detonates };
+  const charge = charges.find((c) => c.x === target.x && c.y === target.y);
+  if (charge) reasons.push('Planted charge: +5 AoE blast');
+
+  if (targetTerrain && targetTerrain.cover) dmg = Math.ceil(dmg / 2);
+  hit = Math.max(15, Math.min(100, hit));
+  return { dmg, hit, reasons, detonates: Boolean(charge) };
 }
 
-export function resolveAttack(attacker, target, allies, markedTiles, rng) {
-  const preview = previewAttack(attacker, target, allies, markedTiles);
-  const roll = Math.floor(rng() * 100) + 1;
-  const hitRoll = roll <= preview.hit;
-  let damage = 0;
-  let blockedByCover = false;
-  if (hitRoll) {
-    damage = preview.dmg;
-    if (hasCover(target.col, target.row)) {
-      // Cover halves the damage of a shot that does land.
-      damage = Math.max(1, Math.floor(damage / 2));
-      blockedByCover = true;
-    }
-    target.hp = Math.max(0, target.hp - damage);
-    if (target.hp === 0) target.alive = false;
+// Apply damage through a shield first. Returns what actually got through.
+export function dealDamage(unit, amount) {
+  let left = amount;
+  if (unit.shield > 0) {
+    const absorbed = Math.min(unit.shield, left);
+    unit.shield -= absorbed;
+    left -= absorbed;
   }
-  if (preview.detonates) markedTiles.delete(target.col + ',' + target.row);
-  return {
-    hit: hitRoll,
-    roll,
-    chance: preview.hit,
-    damage,
-    blockedByCover,
-    reasons: preview.reasons,
-    killed: !target.alive,
-  };
+  unit.hp = Math.max(0, unit.hp - left);
+  unit.flash = 1;
+  return left;
 }
 
-export function previewHeal(medic, ally) {
-  if (manhattan(medic.col, medic.row, ally.col, ally.row) > 1) return null;
-  if (ally.hp >= ally.maxHp) return null;
-  return { amount: 5, target: ally };
-}
-
-export function resolveHeal(medic, ally) {
-  const healed = Math.min(5, ally.maxHp - ally.hp);
-  ally.hp += healed;
-  return healed;
-}
-
-// Sapper marks an empty tile (or the tile under an enemy) with a charge.
-export function markTile(sapper, col, row, markedTiles) {
-  if (manhattan(sapper.col, sapper.row, col, row) > sapper.range) return false;
-  markedTiles.add(col + ',' + row);
-  return true;
-}
-
-export function effectiveRange(unit) {
-  return unit.range + (isRidge(unit.col, unit.row) ? 1 : 0);
+// Why a shot missed, in words a player can learn from.
+export function missReason(mission, target, preview) {
+  const terrain = terrainAt(mission, target.x, target.y);
+  if (terrain && terrain.cover) return 'the forest cover swallowed the shot';
+  if (preview.reasons.some((r) => r.startsWith('Cursed'))) return 'the curse dragged the aim wide';
+  return 'the target ducked at the last instant';
 }

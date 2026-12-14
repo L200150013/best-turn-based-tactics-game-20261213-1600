@@ -1,109 +1,88 @@
-// units.js — unit classes, squad setup and initiative order.
-// Player wardens (blue side) and ashen marauders (red side) are original
-// designs: no borrowed names, characters or art from any commercial game.
+// units.js — who fights: four hero classes with distinct silhouettes and
+// abilities, five raider types, squad creation and the initiative order.
 
-export const PLAYER_CLASSES = {
-  vanguard: {
-    name: 'Vanguard', hp: 15, move: 3, range: 1, damage: 6, speed: 5,
-    color: '#4da3ff', dark: '#1c4d8f', glyph: 'V',
-    blurb: 'Shield-bearer. Hits hard up close, soaks damage for the squad.',
+export const HERO_CLASSES = [
+  {
+    kind: 'vanguard', name: 'Vanguard', hp: 18, move: 4, range: 1, dmg: 6,
+    speed: 5, color: '#2f6fd0', dark: '#1d4a8f',
+    role: 'Shield wall. Holds the line and shoves raiders around.',
+    ability: 'Shield Bash', abilityText: 'Push an adjacent raider 1 tile and stun it.',
   },
-  ranger: {
-    name: 'Ranger', hp: 9, move: 3, range: 4, damage: 4, speed: 7,
-    color: '#7ee081', dark: '#2c6b34', glyph: 'R',
-    blurb: 'Longbow. Long reach; detonates marked tiles for +4 damage.',
+  {
+    kind: 'ranger', name: 'Ranger', hp: 11, move: 4, range: 4, dmg: 5,
+    speed: 8, color: '#3d9e57', dark: '#27693a',
+    role: 'Longbow. Detonates Sapper charges from across the field.',
+    ability: 'Piercing Arrow', abilityText: 'Shoot through the target: the raider behind it takes 3 too.',
   },
-  medic: {
-    name: 'Medic', hp: 10, move: 3, range: 2, damage: 2, speed: 6,
-    color: '#ffd479', dark: '#8a6a1e', glyph: 'M',
-    blurb: 'Field surgeon. Heals an adjacent ally for 5 instead of attacking.',
+  {
+    kind: 'medic', name: 'Medic', hp: 11, move: 4, range: 2, dmg: 3,
+    speed: 6, color: '#e8b93c', dark: '#a97f1d',
+    role: 'Field surgeon. Keeps the squad standing.',
+    ability: 'Field Dressing', abilityText: 'Heal an ally for 6 HP and grant a 4 HP shield.',
   },
-  sapper: {
-    name: 'Sapper', hp: 10, move: 4, range: 3, damage: 3, speed: 8,
-    color: '#c99df5', dark: '#5b2f8f', glyph: 'S',
-    blurb: 'Trapper. Marks a tile with a charge; a Ranger shot sets it off.',
+  {
+    kind: 'sapper', name: 'Sapper', hp: 12, move: 4, range: 3, dmg: 4,
+    speed: 9, color: '#8b5fd6', dark: '#5f3d99',
+    role: 'Charge-layer. Marks ground that explodes when shot.',
+    ability: 'Plant Charge', abilityText: 'Mark a tile: any shot landing there detonates 5 AoE damage.',
   },
-};
+];
 
-export const ENEMY_CLASSES = {
-  grunt: {
-    name: 'Grunt', hp: 10, move: 3, range: 1, damage: 4, speed: 4,
-    color: '#ff6b5e', dark: '#7a1f16', glyph: 'G',
-    blurb: 'Ashen foot soldier. Closes in and swings its cleaver.',
+export const RAIDER_CLASSES = [
+  {
+    kind: 'brute', name: 'Brute', hp: 20, move: 3, range: 1, dmg: 7,
+    speed: 3, color: '#b03a2e', dark: '#7c271e',
+    role: 'Horned mountain of muscle. Slow, hits like a cart.',
   },
-  stalker: {
-    name: 'Stalker', hp: 8, move: 3, range: 3, damage: 4, speed: 8,
-    color: '#ff9e57', dark: '#7a3d10', glyph: 'K',
-    blurb: 'Skirmisher. Keeps its distance and peppers the squad.',
+  {
+    kind: 'grunt', name: 'Grunt', hp: 12, move: 4, range: 1, dmg: 5,
+    speed: 5, color: '#c96a2c', dark: '#8f4a1c',
+    role: 'Axe raider. Charges the nearest hero.',
   },
-  hexer: {
-    name: 'Hexer', hp: 7, move: 2, range: 3, damage: 3, speed: 6,
-    color: '#e07be0', dark: '#5e2a5e', glyph: 'H',
-    blurb: 'Cinder caster. Weakens its target: -2 damage on its next hit.',
+  {
+    kind: 'stinger', name: 'Stinger', hp: 9, move: 5, range: 2, dmg: 4,
+    speed: 10, color: '#c9a227', dark: '#8f7214',
+    role: 'Wasp-kin. Fast, and its sting poisons for 2 a round.',
   },
-  brute: {
-    name: 'Brute', hp: 16, move: 2, range: 1, damage: 7, speed: 3,
-    color: '#d84a4a', dark: '#5e1414', glyph: 'B',
-    blurb: 'Hulking marauder. Slow, but one clean hit hurts badly.',
+  {
+    kind: 'hexer', name: 'Hexer', hp: 10, move: 3, range: 3, dmg: 4,
+    speed: 7, color: '#7d3c98', dark: '#552a68',
+    role: 'Curse-slinger. Cursed heroes hit 20% less often.',
   },
-};
+  {
+    kind: 'grunt', name: 'Grunt', hp: 12, move: 4, range: 1, dmg: 5,
+    speed: 4, color: '#c96a2c', dark: '#8f4a1c',
+    role: 'Axe raider. Charges the nearest hero.',
+  },
+];
 
 let nextId = 1;
 
-export function makeUnit(side, classKey, col, row) {
-  const defs = side === 'player' ? PLAYER_CLASSES : ENEMY_CLASSES;
-  const def = defs[classKey];
+function makeUnit(cls, side, x, y) {
   return {
-    id: nextId++,
-    side,
-    classKey,
-    name: def.name,
-    col,
-    row,
-    hp: def.hp,
-    maxHp: def.hp,
-    move: def.move,
-    range: def.range,
-    damage: def.damage,
-    speed: def.speed,
-    color: def.color,
-    dark: def.dark,
-    glyph: def.glyph,
-    blurb: def.blurb,
-    moved: false,
-    acted: false,
-    weakened: false,
-    marked: false,
-    intent: '',
-    alive: true,
+    id: nextId++, kind: cls.kind, name: cls.name, side, x, y,
+    hp: cls.hp, maxHp: cls.hp, move: cls.move, range: cls.range,
+    dmg: cls.dmg, speed: cls.speed, color: cls.color, dark: cls.dark,
+    role: cls.role, ability: cls.ability || null,
+    abilityText: cls.abilityText || null,
+    shield: 0, poison: 0, cursed: 0, stunned: false,
+    hasMoved: false, hasActed: false, intent: null, flash: 0,
   };
 }
 
-// Opening deployment: wardens along the bottom edge, marauders at the top.
-export function startingSquads() {
+export function createSquads(mission) {
   nextId = 1;
-  const players = [
-    makeUnit('player', 'vanguard', 2, 6),
-    makeUnit('player', 'ranger', 4, 7),
-    makeUnit('player', 'medic', 5, 7),
-    makeUnit('player', 'sapper', 7, 6),
-  ];
-  const enemies = [
-    makeUnit('enemy', 'grunt', 2, 1),
-    makeUnit('enemy', 'stalker', 4, 0),
-    makeUnit('enemy', 'hexer', 6, 1),
-    makeUnit('enemy', 'brute', 8, 1),
-  ];
-  return { players, enemies };
+  const heroes = HERO_CLASSES.map((cls, i) =>
+    makeUnit(cls, 'hero', mission.heroes[i][0], mission.heroes[i][1]));
+  const raiders = RAIDER_CLASSES.map((cls, i) =>
+    makeUnit(cls, 'raider', mission.raiders[i][0], mission.raiders[i][1]));
+  return [...heroes, ...raiders];
 }
 
-// Initiative: fastest unit first; ties break toward the player side.
+// Fastest first; heroes win ties so the player usually opens the round.
 export function initiativeOrder(units) {
-  return [...units]
-    .filter((u) => u.alive)
-    .sort((a, b) => b.speed - a.speed || (a.side === 'player' ? -1 : 1));
-}
-
-export function aliveUnits(units) {
-  return units.filter((u) => u.alive);
+  return units
+    .filter((u) => u.hp > 0)
+    .slice()
+    .sort((a, b) => b.speed - a.speed || (a.side === b.side ? a.id - b.id : a.side === 'hero' ? -1 : 1));
 }

@@ -1,26 +1,24 @@
-# Emberline Tactics
+# Beaconfall Tactics
 
 [![Rank](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600/L200150013/best-turn-based-tactics-game-20261213-1600/rank.svg)](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600)
 [![Reward](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600/L200150013/best-turn-based-tactics-game-20261213-1600/reward.svg)](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600)
 
-A turn-based tactics game for the [make.fun bounty](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600): **Make the best turn-based tactics game**. Command four wardens — Vanguard, Ranger, Medic and Sapper — against four ashen marauders on a 10×8 grid. Positioning matters: crates give cover, ridges grant high ground, ember vents burn the careless, and a Sapper's marked charge turns a Ranger's shot into a detonation.
+A turn-based tactics game for the [make.fun bounty](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600): **Make the best turn-based tactics game**. Four heroes — Vanguard, Ranger, Medic and Sapper, each with its own silhouette and ability — face five raiders (a horned Brute, axe Grunts, a wasp-kin Stinger and a curse-slinging Hexer) on an 11×8 battlefield of forests, hills, a river, stone walls, lava vents and a healing beacon. Two missions: break the ashen line, or hold the beacon for four rounds across the river.
 
 ## How to play
 
-- Click a warden to select it. Blue tiles are where it can move, red tiles are its attack range.
-- Click an enemy in range to preview damage and hit chance, click again to fire.
-- Press **A** with the Sapper selected, then click a tile in range to mark it with a charge; a Ranger shot on a marked tile detonates for +4 damage. Press **A** with the Medic selected, then click an adjacent ally to heal 5 HP.
-- **Space** ends the current unit's turn. **R** restarts the battle. **M** toggles sound.
-- Win by defeating all marauders. Lose if every warden falls.
+- Units act in speed order, shown in the turn-order bar. Blue tiles are where the active hero can move; the red outline is attack range, with brackets on every raider who can be shot.
+- Click a raider in range to preview damage and hit chance — with every modifier listed — then click again to fire. No blind shots.
+- Press **A** for the active hero's ability: Shield Bash (push + stun), Piercing Arrow (hits the raider behind the target too), Field Dressing (heal + shield + cleanse), or Plant Charge (a marked tile that detonates for 5 AoE damage when any shot lands on it).
+- **Space** ends the turn, **R** restarts, **1/2** switch mission, **M** toggles sound. Arrow keys + Enter play without a mouse.
+- Red target markers show who each raider hunts before it acts. Win by defeating all raiders (or holding the beacon); lose if every hero falls.
 
 ## Depth
 
-- **Flanking:** two allies on opposite sides of an enemy grant +2 damage and +15% hit.
-- **Cover:** standing next to a crate gives −25% to be hit and halves damage taken.
-- **High ground:** attacking from a ridge gives +1 range and +10% hit.
-- **Hazards:** ending a turn on an ember vent takes 2 burn damage.
-- **Enemy intent:** every marauder declares what it will do before it acts.
-- **Feedback:** every shot shows its roll against its chance, and a miss names its reason (cover, range, dodge) in the log.
+- **Forest cover:** −25% to be hit and damage halved. **High ground:** +1 range, +15% hit, +1 damage. **Flanking:** an ally on the far side of the target grants +2 damage and +15% hit.
+- **Terrain that bites:** rivers and walls block movement (walls block shots too), lava vents burn 3 HP at end of turn, the beacon heals 2 HP.
+- **Status effects:** Stinger poison, Hexer curses (−20% hit), Shield Bash stuns, Medic shields — all shown as badges over the unit.
+- **Feedback:** floating damage numbers, blast rings, and a battle log that explains every miss ("the forest cover swallowed the shot") with the actual roll.
 
 ## Run it
 
@@ -28,15 +26,15 @@ A turn-based tactics game for the [make.fun bounty](https://make.fun/bounty/best
 node serve.ts   # then open http://localhost:8080
 ```
 
-No build step, no network, no libraries — plain static files under `game/` (Canvas 2D + WebAudio synth). `main.ts` (Node 22, standard library only) hands the game in to `main.ts`'s `/output` via the vendored make.fun library.
+No build step, no network, no libraries — plain static files under `game/` (Canvas 2D + WebAudio synth). `main.ts` (Node 22, standard library only) hands the game in via the vendored make.fun library.
 
 ## Files
 
-- `game/index.html` — page, layout and log panel
-- `game/src/grid.js` — 10×8 battlefield, terrain, reachability
-- `game/src/units.js` — warden and marauder classes, squads, initiative
-- `game/src/abilities.js` — hit chance, flanking, cover, high ground, combo, heal
-- `game/src/ai.js` — enemy decisions and visible intent
-- `game/src/render.js` — canvas drawing: board, overlays, units, turn order bar
-- `game/src/game.js` — state machine, input, phases, victory/defeat
+- `game/index.html` — page shell, full-frame 1280×720 canvas
+- `game/src/grid.js` — two battlefields, terrain rules, pathfinding, line of sight
+- `game/src/units.js` — hero and raider classes, squads, initiative order
+- `game/src/abilities.js` — combat maths: cover, high ground, flanking, previews
+- `game/src/ai.js` — raider behaviour and telegraphed intent
+- `game/src/render.js` — canvas drawing: terrain, unit figures, overlays, panels
+- `game/src/game.js` — state machine, input, abilities, victory/defeat
 - `game/src/audio.js` — WebAudio synth sound effects
